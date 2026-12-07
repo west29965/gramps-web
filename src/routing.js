@@ -104,6 +104,7 @@ export const PAGE_TITLES = {
   medialist: 'Media',
   map: 'Map',
   timeline: 'Timeline',
+  'media-timeline': 'Media timeline',
   tree: 'Family Tree',
   'dna-matches': 'DNA matches',
   'dna-chromosome': 'Chromosome Browser',

@@ -1,0 +1,929 @@
+/*
+Zeitleiste-Medien: a vertical timeline of the tree's events, each row with
+the images and videos, notes and PDFs attached to the event.
+*/
+
+import {html, css, nothing} from 'lit'
+import {
+  mdiCalendarClock,
+  mdiChevronDown,
+  mdiChevronUp,
+  mdiClose,
+  mdiFilePdfBox,
+  mdiFilterVariant,
+  mdiPlayCircle,
+} from '@mdi/js'
+import '@material/web/button/text-button.js'
+import '@material/web/iconbutton/icon-button.js'
+import '@material/web/progress/circular-progress.js'
+import '../components/GrampsjsIcon.js'
+
+import {GrampsjsView} from './GrampsjsView.js'
+import {getMediaUrl, getThumbnailUrl} from '../api.js'
+import {fireEvent} from '../util.js'
+import {
+  COLUMNS,
+  buildRows,
+  filterRows,
+  loadAll,
+  peopleOnImages,
+  personName,
+} from '../mediaTimelineData.js'
+import {formatDate} from '../mediaTimelineDates.js'
+
+const STORAGE_KEY = 'zeitleiste-medien:settings'
+const PAGE = 60
+
+const COLUMN_LABELS = {
+  images: 'Images/Videos',
+  notes: 'Notes',
+  pdfs: 'PDFs',
+}
+
+function loadSettings() {
+  try {
+    return JSON.parse(window.localStorage.getItem(STORAGE_KEY)) ?? {}
+  } catch (e) {
+    return {}
+  }
+}
+
+function saveSettings(settings) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
+  } catch (e) {
+    // z.B. privater Modus: dann bleibt die Auswahl nur bis zum Neuladen
+  }
+}
+
+export function thumbnailUrl(media, size = 200) {
+  return getThumbnailUrl(media.handle, size, true, media.checksum)
+}
+
+export function fileUrl(media) {
+  return getMediaUrl(media.handle)
+}
+
+function fileName(media) {
+  return (
+    media.desc || (media.path ?? '').split(/[\\/]/).pop() || media.gramps_id
+  )
+}
+
+export class GrampsjsViewMediaTimeline extends GrampsjsView {
+  static get properties() {
+    return {
+      ...super.properties,
+      _rows: {state: true},
+      _onImages: {state: true},
+      _people: {state: true},
+      _places: {state: true},
+      _loading: {state: true},
+      _error: {state: true},
+      _columns: {state: true},
+      _hideEmpty: {state: true},
+      _types: {state: true},
+      _personOnImage: {state: true},
+      _participant: {state: true},
+      _place: {state: true},
+      _filtersOpen: {state: true},
+      _limit: {state: true},
+      _expanded: {state: true},
+      _lightbox: {state: true},
+    }
+  }
+
+  constructor() {
+    super()
+    this._rows = null
+    this._onImages = new Map()
+    this._people = []
+    this._places = []
+    this._loading = false
+    this._error = ''
+    const saved = loadSettings()
+    this._columns = {images: true, notes: true, pdfs: true, ...saved.columns}
+    this._hideEmpty = saved.hideEmpty ?? true
+    this._types = new Set()
+    this._personOnImage = ''
+    this._participant = ''
+    this._place = ''
+    this._filtersOpen = false
+    this._limit = PAGE
+    this._expanded = new Set()
+    this._lightbox = null
+    this._observer = null
+    this._handleDbChanged = () => {
+      if (this.active) {
+        this._load()
+      } else {
+        this._rows = null
+      }
+    }
+  }
+
+  connectedCallback() {
+    super.connectedCallback()
+    window.addEventListener('db:changed', this._handleDbChanged)
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener('db:changed', this._handleDbChanged)
+    this._observer?.disconnect()
+    super.disconnectedCallback()
+  }
+
+  updated(changed) {
+    if (
+      changed.has('active') &&
+      this.active &&
+      this._rows === null &&
+      !this._loading
+    ) {
+      this._load()
+    }
+    this._observeSentinel()
+    if (changed.has('_lightbox') && this._lightbox) {
+      this.renderRoot.querySelector('.lightbox')?.focus()
+    }
+  }
+
+  async _load() {
+    if (!this.appState?.apiGet) {
+      return
+    }
+    this._loading = true
+    this._error = ''
+    try {
+      const data = await loadAll(this.appState.apiGet)
+      this._rows = buildRows(data)
+      this._onImages = peopleOnImages(data.people, data.media)
+      const byName = (a, b) => a.name.localeCompare(b.name)
+      this._people = data.people
+        .map(p => ({handle: p.handle, name: personName(p)}))
+        .sort(byName)
+      const usedPlaces = new Set(this._rows.map(r => r.place).filter(Boolean))
+      this._places = this._rows
+        .filter(r => r.place && usedPlaces.delete(r.place))
+        .map(r => ({handle: r.place, name: r.placeName}))
+        .sort(byName)
+    } catch (e) {
+      this._error = e.message ?? String(e)
+      this._rows = []
+    }
+    this._loading = false
+  }
+
+  _save() {
+    saveSettings({columns: this._columns, hideEmpty: this._hideEmpty})
+  }
+
+  get _filtered() {
+    return filterRows(
+      this._rows ?? [],
+      {
+        types: this._types,
+        personOnImage: this._personOnImage,
+        participant: this._participant,
+        place: this._place,
+        hideEmpty: this._hideEmpty,
+        columns: this._columns,
+      },
+      this._onImages
+    )
+  }
+
+  get _visibleColumns() {
+    return COLUMNS.filter(c => this._columns[c])
+  }
+
+  _observeSentinel() {
+    const sentinel = this.renderRoot?.querySelector('#sentinel')
+    this._observer?.disconnect()
+    if (!sentinel) {
+      return
+    }
+    this._observer = new IntersectionObserver(
+      entries => {
+        if (entries.some(e => e.isIntersecting)) {
+          this._limit += PAGE
+        }
+      },
+      {rootMargin: '600px'}
+    )
+    this._observer.observe(sentinel)
+  }
+
+  _resetLimit() {
+    this._limit = PAGE
+  }
+
+  _toggleColumn(column) {
+    this._columns = {...this._columns, [column]: !this._columns[column]}
+    this._save()
+  }
+
+  _toggleType(type) {
+    const types = new Set(this._types)
+    if (types.has(type)) {
+      types.delete(type)
+    } else {
+      types.add(type)
+    }
+    this._types = types
+    this._resetLimit()
+  }
+
+  _resetFilters() {
+    this._types = new Set()
+    this._personOnImage = ''
+    this._participant = ''
+    this._place = ''
+    this._resetLimit()
+  }
+
+  get _filterCount() {
+    return (
+      this._types.size +
+      [this._personOnImage, this._participant, this._place].filter(Boolean)
+        .length
+    )
+  }
+
+  _t = (s, ...args) => this._(s, ...args)
+
+  renderContent() {
+    const rows = this._filtered
+    const shown = rows.slice(0, this._limit)
+    const columns = this._visibleColumns
+    return html`
+      <div class="header">
+        <button
+          class="filter-toggle"
+          aria-expanded="${this._filtersOpen}"
+          @click="${() => {
+            this._filtersOpen = !this._filtersOpen
+          }}"
+        >
+          <grampsjs-icon
+            path="${mdiFilterVariant}"
+            color="currentColor"
+          ></grampsjs-icon>
+          ${this._('Filters')}${this._filterCount
+            ? html` (${this._filterCount})`
+            : ''}
+          <grampsjs-icon
+            path="${this._filtersOpen ? mdiChevronUp : mdiChevronDown}"
+            color="currentColor"
+          ></grampsjs-icon>
+        </button>
+      </div>
+      <div class="controls ${this._filtersOpen ? 'open' : ''}">
+        ${this._renderControls()}
+      </div>
+      ${this._loading
+        ? html`<div class="status">
+            <md-circular-progress indeterminate></md-circular-progress>
+            <span>${this._('Loading…')}</span>
+          </div>`
+        : nothing}
+      ${this._error
+        ? html`<div class="status error">
+            ${this._('Error loading data: %s', this._error)}
+          </div>`
+        : nothing}
+      ${!this._loading && this._rows
+        ? html`
+            <div class="count">${this._('%s entries', rows.length)}</div>
+            ${rows.length === 0
+              ? html`<div class="status">
+                  ${this._('No entries match the filters.')}
+                </div>`
+              : html`
+                  <div class="timeline" style="--columns: ${columns.length}">
+                    <div class="row head" role="row">
+                      <div>${this._('Date')}</div>
+                      <div>${this._('Event')}</div>
+                      ${columns.map(
+                        c => html`<div>${this._(COLUMN_LABELS[c])}</div>`
+                      )}
+                    </div>
+                    ${shown.map(row => this._renderRow(row, columns))}
+                  </div>
+                  ${shown.length < rows.length
+                    ? html`<div id="sentinel"></div>`
+                    : nothing}
+                `}
+          `
+        : nothing}
+      ${this._renderLightbox()}
+    `
+  }
+
+  _renderControls() {
+    const types = [
+      ...new Set(
+        (this._rows ?? []).filter(r => r.kind === 'event').map(r => r.type)
+      ),
+    ]
+      .filter(Boolean)
+      .sort((a, b) => this._(a).localeCompare(this._(b)))
+    const onImages = this._people.filter(p => this._onImages.has(p.handle))
+    return html`
+      <div class="group">
+        <span class="label">${this._('Columns')}</span>
+        <div class="chips">
+          ${COLUMNS.map(
+            c => html`<button
+              class="chip"
+              aria-pressed="${this._columns[c]}"
+              @click="${() => this._toggleColumn(c)}"
+            >
+              ${this._(COLUMN_LABELS[c])}
+            </button>`
+          )}
+          <button
+            class="chip"
+            aria-pressed="${this._hideEmpty}"
+            @click="${() => {
+              this._hideEmpty = !this._hideEmpty
+              this._save()
+              this._resetLimit()
+            }}"
+          >
+            ${this._('Hide events without media')}
+          </button>
+        </div>
+      </div>
+      <div class="group">
+        <span class="label">${this._('Event type')}</span>
+        <div class="chips">
+          ${types.map(
+            type => html`<button
+              class="chip"
+              aria-pressed="${this._types.has(type)}"
+              @click="${() => this._toggleType(type)}"
+            >
+              ${this._(type)}
+            </button>`
+          )}
+        </div>
+      </div>
+      <div class="selects">
+        ${this._renderSelect(
+          'Person on image',
+          this._personOnImage,
+          onImages,
+          'Anyone',
+          v => {
+            this._personOnImage = v
+          }
+        )}
+        ${this._renderSelect(
+          'Participant',
+          this._participant,
+          this._people,
+          'Anyone',
+          v => {
+            this._participant = v
+          }
+        )}
+        ${this._renderSelect(
+          'Place',
+          this._place,
+          this._places,
+          'Anywhere',
+          v => {
+            this._place = v
+          }
+        )}
+      </div>
+      ${this._filterCount
+        ? html`<md-text-button @click="${this._resetFilters}"
+            >${this._('Reset filters')}</md-text-button
+          >`
+        : nothing}
+    `
+  }
+
+  _renderSelect(label, value, options, emptyLabel, onChange) {
+    return html`<label class="select">
+      <span class="label">${this._(label)}</span>
+      <select
+        .value="${value}"
+        @change="${e => {
+          onChange(e.target.value)
+          this._resetLimit()
+        }}"
+      >
+        <option value="" ?selected="${!value}">${this._(emptyLabel)}</option>
+        ${options.map(
+          o =>
+            html`<option value="${o.handle}" ?selected="${o.handle === value}">
+              ${o.name}
+            </option>`
+        )}
+      </select>
+    </label>`
+  }
+
+  _renderRow(row, columns) {
+    const date = formatDate(row.date, this._t)
+    const heading =
+      row.kind === 'event'
+        ? [this._(row.type), row.title].filter(Boolean).join(': ')
+        : this._('Media of %s', row.title)
+    const path =
+      row.kind === 'event'
+        ? `event/${row.grampsId}`
+        : `${row.kind}/${row.grampsId}`
+    return html`
+      <div class="row" role="row">
+        <div class="date">
+          <grampsjs-icon
+            class="mobile-only"
+            path="${mdiCalendarClock}"
+            color="currentColor"
+            height="16"
+            width="16"
+          ></grampsjs-icon>
+          ${date}
+        </div>
+        <div class="event">
+          <a
+            href="#"
+            @click="${e => {
+              e.preventDefault()
+              fireEvent(this, 'nav', {path})
+            }}"
+            >${heading}</a
+          >
+          ${row.description && row.description !== heading
+            ? html`<div class="sub">${row.description}</div>`
+            : nothing}
+          ${row.placeName
+            ? html`<div class="sub">${row.placeName}</div>`
+            : nothing}
+        </div>
+        ${columns.map(
+          c =>
+            html`<div
+              class="cell ${c} ${row[c].length === 0 ? 'empty' : ''}"
+              data-label="${this._(COLUMN_LABELS[c])}"
+            >
+              ${this._renderCell(c, row)}
+            </div>`
+        )}
+      </div>
+    `
+  }
+
+  _renderCell(column, row) {
+    const items = row[column]
+    if (items.length === 0) {
+      return nothing
+    }
+    if (column === 'images') {
+      return html`<div class="thumbs">
+        ${items.map(({media}) => {
+          const video = media.mime.startsWith('video/')
+          return html`<button
+            class="thumb"
+            title="${fileName(media)}"
+            @click="${() => {
+              this._lightbox = media
+            }}"
+          >
+            <img
+              loading="lazy"
+              alt="${fileName(media)}"
+              src="${thumbnailUrl(media)}"
+            />
+            ${video
+              ? html`<grampsjs-icon
+                  class="play"
+                  path="${mdiPlayCircle}"
+                  color="white"
+                  height="36"
+                  width="36"
+                ></grampsjs-icon>`
+              : nothing}
+          </button>`
+        })}
+      </div>`
+    }
+    if (column === 'notes') {
+      return items.map(note => {
+        const key = `${row.id}-${note.handle}`
+        const open = this._expanded.has(key)
+        const text = note.text?.string ?? ''
+        const long = text.length > 160 || text.split('\n').length > 3
+        return html`<div class="note ${open ? 'open' : ''}">
+          <div class="note-text">${text}</div>
+          ${long
+            ? html`<button
+                class="more"
+                @click="${() => {
+                  const expanded = new Set(this._expanded)
+                  if (open) {
+                    expanded.delete(key)
+                  } else {
+                    expanded.add(key)
+                  }
+                  this._expanded = expanded
+                }}"
+              >
+                ${this._(open ? 'Show less' : 'Show more')}
+              </button>`
+            : nothing}
+        </div>`
+      })
+    }
+    return items.map(
+      ({media}) => html`<a
+        class="pdf"
+        href="${fileUrl(media)}"
+        target="_blank"
+        rel="noopener"
+        title="${this._('Open PDF')}"
+      >
+        <grampsjs-icon
+          path="${mdiFilePdfBox}"
+          color="#d32f2f"
+          height="22"
+          width="22"
+        ></grampsjs-icon>
+        <span>${fileName(media)}</span>
+      </a>`
+    )
+  }
+
+  _renderLightbox() {
+    const media = this._lightbox
+    if (!media) {
+      return nothing
+    }
+    const video = media.mime.startsWith('video/')
+    return html`<div
+      class="lightbox"
+      role="dialog"
+      aria-label="${fileName(media)}"
+      tabindex="-1"
+      @click="${e => {
+        if (e.target === e.currentTarget) {
+          this._lightbox = null
+        }
+      }}"
+      @keydown="${e => {
+        if (e.key === 'Escape') {
+          this._lightbox = null
+        }
+      }}"
+    >
+      <md-icon-button
+        class="close"
+        aria-label="${this._('Close')}"
+        @click="${() => {
+          this._lightbox = null
+        }}"
+      >
+        <grampsjs-icon path="${mdiClose}" color="white"></grampsjs-icon>
+      </md-icon-button>
+      ${video
+        ? html`<video controls autoplay src="${fileUrl(media)}"></video>`
+        : html`<img src="${fileUrl(media)}" alt="${fileName(media)}" />`}
+      <div class="caption">
+        <a
+          href="#"
+          @click="${e => {
+            e.preventDefault()
+            this._lightbox = null
+            fireEvent(this, 'nav', {path: `media/${media.gramps_id}`})
+          }}"
+          >${fileName(media)}</a
+        >
+      </div>
+    </div>`
+  }
+
+  static get styles() {
+    return [
+      super.styles,
+      css`
+        :host {
+          color: var(--md-sys-color-on-surface, #1c1b1f);
+          --line: var(--md-sys-color-outline-variant, #cac4d0);
+          --accent: var(--md-sys-color-primary, #6750a4);
+        }
+        .header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+        }
+        button {
+          font: inherit;
+          color: inherit;
+          cursor: pointer;
+        }
+        .filter-toggle {
+          display: none;
+          align-items: center;
+          gap: 4px;
+          border: 1px solid var(--line);
+          background: none;
+          border-radius: 8px;
+          padding: 6px 10px;
+        }
+        .controls {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+          padding: 12px 0 16px;
+          border-bottom: 1px solid var(--line);
+        }
+        .controls md-text-button {
+          align-self: flex-start;
+        }
+        .group {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: baseline;
+          gap: 8px;
+        }
+        .label {
+          font-size: 13px;
+          opacity: 0.75;
+          min-width: 90px;
+        }
+        .chips {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+        }
+        .chip {
+          border: 1px solid var(--line);
+          background: none;
+          border-radius: 8px;
+          padding: 5px 12px;
+          font-size: 14px;
+        }
+        .chip[aria-pressed='true'] {
+          background: var(--md-sys-color-secondary-container, #e8def8);
+          color: var(--md-sys-color-on-secondary-container, #1d192b);
+          border-color: transparent;
+        }
+        .selects {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 12px;
+        }
+        .select {
+          display: flex;
+          flex-direction: column;
+          align-items: stretch;
+          place-items: stretch;
+          text-align: start;
+          gap: 4px;
+        }
+        select {
+          font: inherit;
+          padding: 6px 8px;
+          border: 1px solid var(--line);
+          border-radius: 6px;
+          background: var(--md-sys-color-surface, #fff);
+          color: inherit;
+          max-width: 260px;
+        }
+        .status {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          padding: 24px 0;
+        }
+        .error {
+          color: var(--md-sys-color-error, #b3261e);
+        }
+        .count {
+          font-size: 13px;
+          opacity: 0.7;
+          margin: 12px 0 4px;
+        }
+        .timeline {
+          display: grid;
+          grid-template-columns: 130px minmax(160px, 1fr) repeat(
+              var(--columns),
+              minmax(0, 1.4fr)
+            );
+        }
+        .row {
+          display: contents;
+        }
+        .row > div {
+          padding: 10px 8px;
+          border-bottom: 1px solid var(--line);
+          min-width: 0;
+        }
+        .row.head > div {
+          font-size: 13px;
+          font-weight: 500;
+          opacity: 0.75;
+          position: sticky;
+          top: 0;
+          background: var(--md-sys-color-surface, #fff);
+          z-index: 1;
+        }
+        .date {
+          font-variant-numeric: tabular-nums;
+          white-space: nowrap;
+        }
+        .event a,
+        .caption a {
+          color: var(--accent);
+          text-decoration: none;
+          font-weight: 500;
+        }
+        .event a:hover {
+          text-decoration: underline;
+        }
+        .sub {
+          font-size: 13px;
+          opacity: 0.7;
+          margin-top: 2px;
+        }
+        .thumbs {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+        }
+        .thumb {
+          position: relative;
+          border: none;
+          padding: 0;
+          background: var(--line);
+          border-radius: 6px;
+          overflow: hidden;
+          width: 72px;
+          height: 72px;
+          flex: none;
+        }
+        .thumb img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          display: block;
+        }
+        .play {
+          position: absolute;
+          inset: 0;
+          margin: auto;
+          filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.6));
+        }
+        .note + .note {
+          margin-top: 8px;
+        }
+        .note-text {
+          white-space: pre-line;
+          font-size: 14px;
+          display: -webkit-box;
+          -webkit-line-clamp: 3;
+          -webkit-box-orient: vertical;
+          overflow: hidden;
+        }
+        .note.open .note-text {
+          display: block;
+        }
+        .more {
+          border: none;
+          background: none;
+          padding: 2px 0;
+          color: var(--accent);
+          font-size: 13px;
+        }
+        a.pdf:link,
+        a.pdf:visited {
+          color: var(--md-sys-color-on-surface);
+        }
+        .pdf {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+          color: inherit;
+          text-decoration: none;
+          font-size: 14px;
+          padding: 2px 0;
+          word-break: break-word;
+        }
+        .pdf:hover span {
+          text-decoration: underline;
+        }
+        .mobile-only {
+          display: none;
+        }
+        .lightbox {
+          position: fixed;
+          inset: 0;
+          background: rgba(0, 0, 0, 0.88);
+          z-index: 1000;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          padding: 48px 12px 12px;
+          box-sizing: border-box;
+        }
+        .lightbox img,
+        .lightbox video {
+          max-width: 100%;
+          max-height: calc(100% - 40px);
+          object-fit: contain;
+        }
+        .lightbox .close {
+          position: absolute;
+          top: 8px;
+          right: 8px;
+        }
+        .lightbox .caption {
+          margin-top: 8px;
+        }
+        .lightbox .caption a {
+          color: white;
+        }
+
+        /* Schmale Bildschirme: jedes Ereignis wird eine Karte */
+        @media (max-width: 760px) {
+          .filter-toggle {
+            display: flex;
+          }
+          .controls {
+            display: none;
+          }
+          .controls.open {
+            display: flex;
+          }
+          .selects,
+          .select,
+          select {
+            width: 100%;
+            max-width: none;
+          }
+          .timeline {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+          }
+          .row.head {
+            display: none;
+          }
+          .row {
+            display: block;
+            border: 1px solid var(--line);
+            border-radius: 12px;
+            padding: 10px 12px;
+          }
+          .row > div {
+            border: none;
+            padding: 2px 0;
+          }
+          .date {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 13px;
+            opacity: 0.8;
+          }
+          .mobile-only {
+            display: inline-block;
+          }
+          .cell.empty {
+            display: none;
+          }
+          .cell::before {
+            content: attr(data-label);
+            display: block;
+            font-size: 12px;
+            opacity: 0.6;
+            margin: 8px 0 4px;
+          }
+          .thumbs {
+            flex-wrap: nowrap;
+            overflow-x: auto;
+            scroll-snap-type: x mandatory;
+            -webkit-overflow-scrolling: touch;
+            padding-bottom: 4px;
+          }
+          .thumb {
+            width: 96px;
+            height: 96px;
+            scroll-snap-align: start;
+          }
+        }
+      `,
+    ]
+  }
+}
+
+window.customElements.define(
+  'grampsjs-view-media-timeline',
+  GrampsjsViewMediaTimeline
+)

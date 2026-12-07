@@ -1,0 +1,13 @@
+# Gramps Web mit der Ansicht "Zeitleiste-Medien".
+# Baut das Frontend selbst, deshalb genügt auf dem Mac (OrbStack):
+#   docker build -t grampsweb-zeitleiste -f Dockerfile.zeitleiste \
+#     https://github.com/west29965/gramps-web.git#zeitleiste-medien-release
+FROM node:22 AS build
+WORKDIR /src
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npm run build
+
+FROM ghcr.io/gramps-project/grampsweb:26.11.3
+COPY --from=build /src/dist /app/static

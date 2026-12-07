@@ -30,6 +30,8 @@ import {
   mdiSourceCommit,
   mdiTimeline,
   mdiTimelineOutline,
+  mdiTimelineClock,
+  mdiTimelineClockOutline,
 } from '@mdi/js'
 import {sharedStyles} from '../SharedStyles.js'
 import {GrampsjsAppStateMixin} from '../mixins/GrampsjsAppStateMixin.js'
@@ -51,6 +53,12 @@ const GROUPS = [
       href: '/timeline',
       pages: ['timeline'],
       label: 'Timeline',
+    },
+    {
+      id: 'media-timeline',
+      href: '/media-timeline',
+      pages: ['media-timeline'],
+      label: 'Media timeline',
     },
     {id: 'map', href: '/map', pages: ['map'], label: 'Map'},
     {
@@ -94,6 +102,7 @@ const ICONS = {
   blog: [mdiRss],
   tree: [mdiFamilyTree],
   timeline: [mdiTimelineOutline, mdiTimeline],
+  'media-timeline': [mdiTimelineClockOutline, mdiTimelineClock],
   map: [mdiMapOutline, mdiMap],
   dna: [mdiDna],
   lists: [mdiFormatListBulleted],
