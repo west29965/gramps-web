@@ -1,5 +1,9 @@
 import {describe, expect, it} from 'vitest'
-import {sortDate, formatDate} from '../../src/mediaTimelineDates.js'
+import {
+  sortDate,
+  formatDate,
+  formatDateLines,
+} from '../../src/mediaTimelineDates.js'
 import {
   buildRows,
   filterRows,
@@ -184,5 +188,24 @@ describe('Media timeline rows', () => {
     expect(
       ids({hideEmpty: true, columns: {images: false, notes: true, pdfs: false}})
     ).toEqual(['event-e1'])
+  })
+})
+
+describe('Media timeline date lines', () => {
+  const d = (modifier, dateval) => ({modifier, dateval, calendar: 0})
+  const t = (s, ...args) => args.reduce((r, x) => r.replace('%s', x), s)
+  it('splits ranges and spans into two lines', () => {
+    expect(
+      formatDateLines(d(5, [12, 5, 1916, false, 0, 0, 1919, false]), t)
+    ).toEqual(['Span from 12.05.1916', 'Span to 1919'])
+    expect(
+      formatDateLines(d(4, [0, 0, 1950, false, 1, 5, 1955, false]), t)
+    ).toEqual(['between 1950', 'and 01.05.1955'])
+  })
+  it('keeps single dates on one line', () => {
+    expect(formatDateLines(d(2, [12, 5, 1916, false]), t)).toEqual([
+      'after 12.05.1916',
+    ])
+    expect(formatDateLines(d(0, [0, 0, 0, false]), t)).toEqual([])
   })
 })

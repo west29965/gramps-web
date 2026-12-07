@@ -29,7 +29,7 @@ import {
   peopleOnImages,
   personName,
 } from '../mediaTimelineData.js'
-import {formatDate} from '../mediaTimelineDates.js'
+import {formatDateLines} from '../mediaTimelineDates.js'
 
 const STORAGE_KEY = 'zeitleiste-medien:settings'
 const PAGE = 60
@@ -127,7 +127,15 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
     window.addEventListener('db:changed', this._handleDbChanged)
   }
 
+  firstUpdated() {
+    this._resizeObserver = new ResizeObserver(entries => {
+      const height = entries[0]?.target?.offsetHeight ?? 0
+      this.style.setProperty('--sticky-height', `${height}px`)
+    })
+  }
+
   disconnectedCallback() {
+    this._resizeObserver?.disconnect()
     window.removeEventListener('db:changed', this._handleDbChanged)
     this._observer?.disconnect()
     super.disconnectedCallback()
@@ -143,6 +151,12 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
       this._load()
     }
     this._observeSentinel()
+    const sticky = this.renderRoot?.querySelector('.sticky')
+    if (sticky && sticky !== this._stickyEl && this._resizeObserver) {
+      this._resizeObserver.disconnect()
+      this._resizeObserver.observe(sticky)
+      this._stickyEl = sticky
+    }
     if (changed.has('_lightbox') && this._lightbox) {
       this.renderRoot.querySelector('.lightbox')?.focus()
     }
@@ -257,29 +271,31 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
     const shown = rows.slice(0, this._limit)
     const columns = this._visibleColumns
     return html`
-      <div class="header">
-        <button
-          class="filter-toggle"
-          aria-expanded="${this._filtersOpen}"
-          @click="${() => {
-            this._filtersOpen = !this._filtersOpen
-          }}"
-        >
-          <grampsjs-icon
-            path="${mdiFilterVariant}"
-            color="currentColor"
-          ></grampsjs-icon>
-          ${this._('Filters')}${this._filterCount
-            ? html` (${this._filterCount})`
-            : ''}
-          <grampsjs-icon
-            path="${this._filtersOpen ? mdiChevronUp : mdiChevronDown}"
-            color="currentColor"
-          ></grampsjs-icon>
-        </button>
-      </div>
-      <div class="controls ${this._filtersOpen ? 'open' : ''}">
-        ${this._renderControls()}
+      <div class="sticky">
+        <div class="header">
+          <button
+            class="filter-toggle"
+            aria-expanded="${this._filtersOpen}"
+            @click="${() => {
+              this._filtersOpen = !this._filtersOpen
+            }}"
+          >
+            <grampsjs-icon
+              path="${mdiFilterVariant}"
+              color="currentColor"
+            ></grampsjs-icon>
+            ${this._('Filters')}${this._filterCount
+              ? html` (${this._filterCount})`
+              : ''}
+            <grampsjs-icon
+              path="${this._filtersOpen ? mdiChevronUp : mdiChevronDown}"
+              color="currentColor"
+            ></grampsjs-icon>
+          </button>
+        </div>
+        <div class="controls ${this._filtersOpen ? 'open' : ''}">
+          ${this._renderControls()}
+        </div>
       </div>
       ${this._loading
         ? html`<div class="status">
@@ -428,7 +444,7 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
   }
 
   _renderRow(row, columns) {
-    const date = formatDate(row.date, this._t)
+    const dateLines = formatDateLines(row.date, this._t)
     const heading =
       row.kind === 'event'
         ? [this._(row.type), row.title].filter(Boolean).join(': ')
@@ -447,7 +463,11 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
             height="16"
             width="16"
           ></grampsjs-icon>
-          ${date}
+          <span class="date-lines">
+            ${dateLines.map(
+              line => html`<span class="date-line">${line}</span>`
+            )}
+          </span>
         </div>
         <div class="event">
           <a
@@ -615,6 +635,12 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
           --line: var(--md-sys-color-outline-variant, #cac4d0);
           --accent: var(--md-sys-color-primary, #6750a4);
         }
+        .sticky {
+          position: sticky;
+          top: var(--grampsjs-app-bar-height, 64px);
+          z-index: 2;
+          background: var(--md-sys-color-surface, #fff);
+        }
         .header {
           display: flex;
           align-items: center;
@@ -711,7 +737,7 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
         }
         .timeline {
           display: grid;
-          grid-template-columns: 130px minmax(160px, 1fr) repeat(
+          grid-template-columns: max-content minmax(160px, 1fr) repeat(
               var(--columns),
               minmax(0, 1.4fr)
             );
@@ -720,6 +746,7 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
           display: contents;
         }
         .row > div {
+          margin: 0;
           padding: 10px 8px;
           border-bottom: 1px solid var(--line);
           min-width: 0;
@@ -727,15 +754,28 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
         .row.head > div {
           font-size: 13px;
           font-weight: 500;
-          opacity: 0.75;
+          color: var(--md-sys-color-on-surface-variant, #49454f);
           position: sticky;
-          top: 0;
+          top: calc(
+            var(--grampsjs-app-bar-height, 64px) + var(--sticky-height, 0px)
+          );
           background: var(--md-sys-color-surface, #fff);
           z-index: 1;
         }
         .date {
           font-variant-numeric: tabular-nums;
+          text-align: right;
+        }
+        .row > div.date {
+          padding-right: 20px;
+        }
+        .date-line {
+          display: block;
           white-space: nowrap;
+        }
+        .row.head > div:first-child {
+          text-align: right;
+          padding-right: 20px;
         }
         .event a,
         .caption a {
@@ -860,6 +900,11 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
           }
           .controls.open {
             display: flex;
+            max-height: 65vh;
+            overflow-y: auto;
+          }
+          .sticky {
+            padding-bottom: 8px;
           }
           .selects,
           .select,
@@ -891,6 +936,16 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
             gap: 4px;
             font-size: 13px;
             opacity: 0.8;
+          }
+          .row > div.date {
+            padding-right: 0;
+            text-align: left;
+          }
+          .date-line {
+            display: inline;
+          }
+          .date-line + .date-line::before {
+            content: ' ';
           }
           .mobile-only {
             display: inline-block;

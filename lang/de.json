@@ -580,5 +580,9 @@
     "between %s and %s": "zwischen %s und %s",
     "from %s to %s": "von %s bis %s",
     "from %s": "ab %s",
-    "to %s": "bis %s"
+    "to %s": "bis %s",
+    "between %s": "zwischen %s",
+    "and %s": "und %s",
+    "Span from %s": "von %s",
+    "Span to %s": "bis %s"
 }

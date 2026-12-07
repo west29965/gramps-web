@@ -552,5 +552,9 @@
   "between %s and %s": "between %s and %s",
   "from %s to %s": "from %s to %s",
   "from %s": "from %s",
-  "to %s": "to %s"
+  "to %s": "to %s",
+  "between %s": "between %s",
+  "and %s": "and %s",
+  "Span from %s": "from %s",
+  "Span to %s": "to %s"
 }
