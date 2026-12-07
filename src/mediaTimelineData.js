@@ -84,9 +84,10 @@ function addMediaRef(columns, ref, mediaByHandle) {
 
 /*
 Baut die Zeilen aus den geladenen Objekten. Jede Zeile:
-{id, kind: 'event'|'person'|'family', grampsId, type, title, date, sort,
+{id, kind: 'event', grampsId, type, title, date, sort,
  place, people: Set(handle), images, notes, pdfs}
-Zeilen ohne Datum fallen weg. Sortiert älteste zuerst.
+Zeilen ohne Datum fallen weg, ebenso Medien, die an keinem Ereignis
+hängen. Sortiert älteste zuerst.
 */
 export function buildRows({
   events = [],
@@ -162,46 +163,6 @@ export function buildRows({
       ...columns,
     })
   })
-
-  // Medien mit Datum direkt an Personen und Familien
-  const ownerRows = (owner, kind, title, peopleSet) => {
-    ;(owner.media_list ?? []).forEach(ref => {
-      const item = mediaByHandle.get(ref.ref)
-      const column = columnOf(item?.mime)
-      const sort = sortDate(item?.date)
-      if (!column || !sort) {
-        return
-      }
-      const columns = emptyColumns()
-      columns[column].push({media: item, rect: ref.rect ?? null})
-      rows.push({
-        id: `${kind}-${owner.handle}-${item.handle}`,
-        kind,
-        handle: owner.handle,
-        grampsId: owner.gramps_id,
-        type: '',
-        title,
-        description: item.desc ?? '',
-        date: item.date,
-        sort,
-        place: '',
-        placeName: '',
-        people: peopleSet,
-        ...columns,
-      })
-    })
-  }
-  people.forEach(person =>
-    ownerRows(person, 'person', personName(person), new Set([person.handle]))
-  )
-  families.forEach(family =>
-    ownerRows(
-      family,
-      'family',
-      familyName(family, peopleByHandle),
-      new Set([family.father_handle, family.mother_handle].filter(Boolean))
-    )
-  )
 
   rows.sort((a, b) => a.sort.key - b.sort.key || a.title.localeCompare(b.title))
   return rows

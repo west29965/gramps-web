@@ -580,5 +580,6 @@
     "between %s": "zwischen %s",
     "and %s": "und %s",
     "Span from %s": "von %s",
-    "Span to %s": "bis %s"
+    "Span to %s": "bis %s",
+    "Drag to change the width, double-click to reset": "Ziehen ändert die Breite, Doppelklick setzt sie zurück"
 }
