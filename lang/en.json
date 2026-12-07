@@ -556,5 +556,6 @@
   "between %s": "between %s",
   "and %s": "and %s",
   "Span from %s": "from %s",
-  "Span to %s": "to %s"
+  "Span to %s": "to %s",
+  "Drag to change the width, double-click to reset": "Drag to change the width, double-click to reset"
 }

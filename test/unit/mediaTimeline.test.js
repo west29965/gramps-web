@@ -158,19 +158,14 @@ describe('Media timeline rows', () => {
 
   it('Zeilen', () => {
     const rows = buildRows(data)
-    expect(rows.map(r => r.id)).toEqual([
-      'event-e1',
-      'person-p1-m6',
-      'event-e2',
-      'event-e4',
-    ])
+    expect(rows.map(r => r.id)).toEqual(['event-e1', 'event-e2', 'event-e4'])
     const birth = rows[0]
     expect(birth.title).toBe('Anna Müller')
     expect(birth.images.length).toBe(1)
     expect(birth.pdfs.length).toBe(1)
     expect(birth.notes.length).toBe(1)
-    expect(rows[2].title).toBe('Karl Schmidt & Anna Müller')
-    expect(rows[2].people.has('p1')).toBe(true)
+    expect(rows[1].title).toBe('Karl Schmidt & Anna Müller')
+    expect(rows[1].people.has('p1')).toBe(true)
   })
 
   it('Filter', () => {
@@ -178,13 +173,9 @@ describe('Media timeline rows', () => {
     const onImages = peopleOnImages(data.people, data.media)
     const ids = f => filterRows(rows, f, onImages).map(r => r.id)
     expect(ids({types: new Set(['Marriage'])})).toEqual(['event-e2'])
-    expect(ids({personOnImage: 'p1'})).toEqual(['event-e1', 'person-p1-m6'])
+    expect(ids({personOnImage: 'p1'})).toEqual(['event-e1'])
     expect(ids({participant: 'p2'})).toEqual(['event-e2'])
-    expect(ids({hideEmpty: true})).toEqual([
-      'event-e1',
-      'person-p1-m6',
-      'event-e2',
-    ])
+    expect(ids({hideEmpty: true})).toEqual(['event-e1', 'event-e2'])
     expect(
       ids({hideEmpty: true, columns: {images: false, notes: true, pdfs: false}})
     ).toEqual(['event-e1'])

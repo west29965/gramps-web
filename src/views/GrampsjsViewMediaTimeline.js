@@ -33,6 +33,9 @@ import {formatDateLines} from '../mediaTimelineDates.js'
 
 const STORAGE_KEY = 'zeitleiste-medien:settings'
 const PAGE = 60
+// Relative widths of the media columns; the user can drag them
+const DEFAULT_WIDTHS = {images: 1, notes: 1, pdfs: 1}
+const MIN_COLUMN_PX = 90
 
 const COLUMN_LABELS = {
   images: 'Images/Videos',
@@ -81,6 +84,7 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
       _loading: {state: true},
       _error: {state: true},
       _columns: {state: true},
+      _widths: {state: true},
       _hideEmpty: {state: true},
       _types: {state: true},
       _personOnImage: {state: true},
@@ -104,6 +108,7 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
     const saved = loadSettings()
     this._columns = {images: true, notes: true, pdfs: true, ...saved.columns}
     this._hideEmpty = saved.hideEmpty ?? true
+    this._widths = {...DEFAULT_WIDTHS, ...saved.widths}
     this._types = new Set()
     this._personOnImage = ''
     this._participant = ''
@@ -189,7 +194,11 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
   }
 
   _save() {
-    saveSettings({columns: this._columns, hideEmpty: this._hideEmpty})
+    saveSettings({
+      columns: this._columns,
+      hideEmpty: this._hideEmpty,
+      widths: this._widths,
+    })
   }
 
   get _filtered() {
@@ -230,6 +239,44 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
 
   _resetLimit() {
     this._limit = PAGE
+  }
+
+  // Dragging the border between two media columns moves width from one to
+  // the other; the date and event columns keep their width.
+  _startResize(e, left, right) {
+    e.preventDefault()
+    const handle = e.currentTarget
+    const cell = c =>
+      this.renderRoot.querySelector(`.head-cell[data-column="${c}"]`)
+    const pxLeft = cell(left).getBoundingClientRect().width
+    const pxRight = cell(right).getBoundingClientRect().width
+    const total = this._widths[left] + this._widths[right]
+    const startX = e.clientX
+    handle.setPointerCapture(e.pointerId)
+    handle.classList.add('active')
+    const move = ev => {
+      const newLeft = Math.min(
+        Math.max(pxLeft + ev.clientX - startX, MIN_COLUMN_PX),
+        pxLeft + pxRight - MIN_COLUMN_PX
+      )
+      const wLeft = (total * newLeft) / (pxLeft + pxRight)
+      this._widths = {...this._widths, [left]: wLeft, [right]: total - wLeft}
+    }
+    const up = () => {
+      handle.removeEventListener('pointermove', move)
+      handle.removeEventListener('pointerup', up)
+      handle.removeEventListener('pointercancel', up)
+      handle.classList.remove('active')
+      this._save()
+    }
+    handle.addEventListener('pointermove', move)
+    handle.addEventListener('pointerup', up)
+    handle.addEventListener('pointercancel', up)
+  }
+
+  _resetWidths() {
+    this._widths = {...DEFAULT_WIDTHS}
+    this._save()
   }
 
   _toggleColumn(column) {
@@ -316,12 +363,33 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
                   ${this._('No entries match the filters.')}
                 </div>`
               : html`
-                  <div class="timeline" style="--columns: ${columns.length}">
+                  <div
+                    class="timeline"
+                    style="--media-columns: ${columns
+                      .map(
+                        c => `minmax(${MIN_COLUMN_PX}px, ${this._widths[c]}fr)`
+                      )
+                      .join(' ')}"
+                  >
                     <div class="row head" role="row">
                       <div>${this._('Date')}</div>
                       <div>${this._('Event')}</div>
                       ${columns.map(
-                        c => html`<div>${this._(COLUMN_LABELS[c])}</div>`
+                        (c, i) =>
+                          html`<div class="head-cell" data-column="${c}">
+                            ${this._(COLUMN_LABELS[c])}
+                            ${i < columns.length - 1
+                              ? html`<span
+                                  class="resizer"
+                                  title="${this._(
+                                    'Drag to change the width, double-click to reset'
+                                  )}"
+                                  @pointerdown="${e =>
+                                    this._startResize(e, c, columns[i + 1])}"
+                                  @dblclick="${this._resetWidths}"
+                                ></span>`
+                              : nothing}
+                          </div>`
                       )}
                     </div>
                     ${shown.map(row => this._renderRow(row, columns))}
@@ -737,10 +805,7 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
         }
         .timeline {
           display: grid;
-          grid-template-columns: max-content minmax(160px, 1fr) repeat(
-              var(--columns),
-              minmax(0, 1.4fr)
-            );
+          grid-template-columns: max-content 240px var(--media-columns);
         }
         .row {
           display: contents;
@@ -768,6 +833,35 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
         }
         .row > div.date {
           padding-right: 20px;
+        }
+        .head-cell {
+          user-select: none;
+        }
+        .resizer {
+          position: absolute;
+          top: 0;
+          bottom: 0;
+          right: 0;
+          width: 12px;
+          cursor: col-resize;
+          touch-action: none;
+          z-index: 2;
+        }
+        .resizer::after {
+          content: '';
+          position: absolute;
+          top: 20%;
+          bottom: 20%;
+          right: 0;
+          width: 2px;
+          border-radius: 1px;
+          background: var(--line);
+        }
+        .resizer:hover::after,
+        .resizer.active::after {
+          background: var(--accent);
+          top: 0;
+          bottom: 0;
         }
         .date-line {
           display: block;
@@ -918,6 +1012,9 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
             gap: 10px;
           }
           .row.head {
+            display: none;
+          }
+          .resizer {
             display: none;
           }
           .row {
