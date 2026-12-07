@@ -64,6 +64,7 @@ import '../views/GrampsjsViewNewTask.js'
 import '../views/GrampsjsViewNewBlogPost.js'
 import '../views/GrampsjsViewHelp.js'
 import '../views/GrampsjsViewTimeline.js'
+import '../views/GrampsjsViewMediaTimeline.js'
 
 class GrampsjsPages extends GrampsjsAppStateMixin(LitElement) {
   static get styles() {
@@ -470,6 +471,11 @@ class GrampsjsPages extends GrampsjsAppStateMixin(LitElement) {
         ?active=${this.appState.path.page === 'timeline'}
         .appState="${this.appState}"
       ></grampsjs-view-timeline>
+      <grampsjs-view-media-timeline
+        class="page"
+        ?active=${this.appState.path.page === 'media-timeline'}
+        .appState="${this.appState}"
+      ></grampsjs-view-media-timeline>
       ${this._renderPluginViews()}
     `
   }
