@@ -14,7 +14,6 @@ import {
   mdiPlayCircle,
 } from '@mdi/js'
 import '@material/web/button/text-button.js'
-import '@material/web/iconbutton/icon-button.js'
 import '@material/web/progress/circular-progress.js'
 import '../components/GrampsjsIcon.js'
 
@@ -163,7 +162,10 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
       this._stickyEl = sticky
     }
     if (changed.has('_lightbox') && this._lightbox) {
-      this.renderRoot.querySelector('.lightbox')?.focus()
+      const dialog = this.renderRoot.querySelector('dialog.lightbox')
+      if (dialog && !dialog.open) {
+        dialog.showModal()
+      }
     }
   }
 
@@ -652,46 +654,60 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
       return nothing
     }
     const video = media.mime.startsWith('video/')
-    return html`<div
+    // Escape closes the dialog natively; a click on the dark area closes it too
+    // eslint-disable-next-line lit-a11y/click-events-have-key-events
+    return html`<dialog
       class="lightbox"
-      role="dialog"
       aria-label="${fileName(media)}"
-      tabindex="-1"
       @click="${e => {
-        if (e.target === e.currentTarget) {
-          this._lightbox = null
+        if (
+          e.target === e.currentTarget ||
+          e.target.classList.contains('stage')
+        ) {
+          this._closeLightbox()
         }
       }}"
-      @keydown="${e => {
-        if (e.key === 'Escape') {
-          this._lightbox = null
-        }
+      @close="${() => {
+        this._lightbox = null
       }}"
     >
-      <md-icon-button
-        class="close"
-        aria-label="${this._('Close')}"
-        @click="${() => {
-          this._lightbox = null
-        }}"
-      >
-        <grampsjs-icon path="${mdiClose}" color="white"></grampsjs-icon>
-      </md-icon-button>
-      ${video
-        ? html`<video controls autoplay src="${fileUrl(media)}"></video>`
-        : html`<img src="${fileUrl(media)}" alt="${fileName(media)}" />`}
-      <div class="caption">
+      <div class="stage">
+        ${video
+          ? html`<video
+              controls
+              autoplay
+              playsinline
+              src="${fileUrl(media)}"
+            ></video>`
+          : html`<img src="${fileUrl(media)}" alt="${fileName(media)}" />`}
+      </div>
+      <div class="bar">
         <a
           href="#"
           @click="${e => {
             e.preventDefault()
-            this._lightbox = null
+            this._closeLightbox()
             fireEvent(this, 'nav', {path: `media/${media.gramps_id}`})
           }}"
           >${fileName(media)}</a
         >
+        <button class="close" @click="${() => this._closeLightbox()}">
+          <grampsjs-icon
+            path="${mdiClose}"
+            color="currentColor"
+          ></grampsjs-icon>
+          ${this._('Close')}
+        </button>
       </div>
-    </div>`
+    </dialog>`
+  }
+
+  _closeLightbox() {
+    const dialog = this.renderRoot.querySelector('dialog.lightbox')
+    if (dialog?.open) {
+      dialog.close()
+    }
+    this._lightbox = null
   }
 
   static get styles() {
@@ -954,34 +970,77 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
         .mobile-only {
           display: none;
         }
-        .lightbox {
-          position: fixed;
-          inset: 0;
-          background: rgba(0, 0, 0, 0.88);
-          z-index: 1000;
+        dialog.lightbox {
+          width: 100vw;
+          height: 100dvh;
+          max-width: none;
+          max-height: none;
+          margin: 0;
+          padding: 0;
+          border: none;
+          background: rgba(0, 0, 0, 0.92);
+          color: white;
+          box-sizing: border-box;
+        }
+        dialog.lightbox[open] {
           display: flex;
           flex-direction: column;
+        }
+        dialog.lightbox::backdrop {
+          background: rgba(0, 0, 0, 0.92);
+        }
+        .lightbox .stage {
+          flex: 1;
+          min-height: 0;
+          display: flex;
           align-items: center;
           justify-content: center;
-          padding: 48px 12px 12px;
-          box-sizing: border-box;
+          padding: 12px;
+          padding-top: max(12px, env(safe-area-inset-top));
         }
         .lightbox img,
         .lightbox video {
           max-width: 100%;
-          max-height: calc(100% - 40px);
+          max-height: 100%;
           object-fit: contain;
         }
-        .lightbox .close {
-          position: absolute;
-          top: 8px;
-          right: 8px;
+        .lightbox .bar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 8px 16px;
+          padding-bottom: max(12px, env(safe-area-inset-bottom));
         }
-        .lightbox .caption {
-          margin-top: 8px;
-        }
-        .lightbox .caption a {
+        .lightbox .bar a:link,
+        .lightbox .bar a:visited {
           color: white;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .lightbox .close {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          flex: none;
+          min-height: 44px;
+          padding: 8px 16px;
+          border: 1px solid rgba(255, 255, 255, 0.6);
+          border-radius: 22px;
+          background: rgba(255, 255, 255, 0.12);
+          color: white;
+          font-size: 16px;
+        }
+
+        /* Niedrige Bildschirme (z.B. Handy quer): Kopf scrollt mit */
+        @media (max-height: 540px) {
+          .sticky {
+            position: static;
+          }
+          :host {
+            --sticky-height: 0px !important;
+          }
         }
 
         /* Schmale Bildschirme: jedes Ereignis wird eine Karte */
