@@ -9,6 +9,7 @@ import {
   mdiChevronDown,
   mdiChevronUp,
   mdiClose,
+  mdiDownload,
   mdiFilePdfBox,
   mdiFilterVariant,
   mdiPlayCircle,
@@ -62,8 +63,8 @@ export function thumbnailUrl(media, size = 200) {
   return getThumbnailUrl(media.handle, size, true, media.checksum)
 }
 
-export function fileUrl(media) {
-  return getMediaUrl(media.handle)
+export function fileUrl(media, download = false) {
+  return getMediaUrl(media.handle, download)
 }
 
 function fileName(media) {
@@ -633,9 +634,13 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
       ({media}) => html`<a
         class="pdf"
         href="${fileUrl(media)}"
-        target="_blank"
-        rel="noopener"
         title="${this._('Open PDF')}"
+        @click="${e => {
+          // Open in the app's own full view: in the iPhone home screen app a
+          // new tab could not be closed again
+          e.preventDefault()
+          this._lightbox = media
+        }}"
       >
         <grampsjs-icon
           path="${mdiFilePdfBox}"
@@ -653,7 +658,7 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
     if (!media) {
       return nothing
     }
-    const video = media.mime.startsWith('video/')
+    const pdf = media.mime === 'application/pdf'
     // Escape closes the dialog natively; a click on the dark area closes it too
     // eslint-disable-next-line lit-a11y/click-events-have-key-events
     return html`<dialog
@@ -671,16 +676,7 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
         this._lightbox = null
       }}"
     >
-      <div class="stage">
-        ${video
-          ? html`<video
-              controls
-              autoplay
-              playsinline
-              src="${fileUrl(media)}"
-            ></video>`
-          : html`<img src="${fileUrl(media)}" alt="${fileName(media)}" />`}
-      </div>
+      <div class="stage">${this._renderFullMedia(media)}</div>
       <div class="bar">
         <a
           href="#"
@@ -691,6 +687,15 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
           }}"
           >${fileName(media)}</a
         >
+        ${pdf
+          ? html`<a class="download" href="${fileUrl(media, true)}" download>
+              <grampsjs-icon
+                path="${mdiDownload}"
+                color="currentColor"
+              ></grampsjs-icon>
+              ${this._('Download')}
+            </a>`
+          : nothing}
         <button class="close" @click="${() => this._closeLightbox()}">
           <grampsjs-icon
             path="${mdiClose}"
@@ -700,6 +705,25 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
         </button>
       </div>
     </dialog>`
+  }
+
+  _renderFullMedia(media) {
+    if (media.mime === 'application/pdf') {
+      return html`<iframe
+        class="pdf-frame"
+        title="${fileName(media)}"
+        src="${fileUrl(media)}"
+      ></iframe>`
+    }
+    if (media.mime.startsWith('video/')) {
+      return html`<video
+        controls
+        autoplay
+        playsinline
+        src="${fileUrl(media)}"
+      ></video>`
+    }
+    return html`<img src="${fileUrl(media)}" alt="${fileName(media)}" />`
   }
 
   _closeLightbox() {
@@ -1018,6 +1042,25 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
+        }
+        .lightbox .pdf-frame {
+          width: 100%;
+          height: 100%;
+          border: none;
+          background: white;
+          border-radius: 4px;
+        }
+        .lightbox .bar a.download:link,
+        .lightbox .bar a.download:visited {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          flex: none;
+          margin-left: auto;
+          min-height: 44px;
+          padding: 0 12px;
+          color: white;
+          overflow: visible;
         }
         .lightbox .close {
           display: flex;
