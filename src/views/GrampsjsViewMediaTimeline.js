@@ -94,6 +94,7 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
       _limit: {state: true},
       _expanded: {state: true},
       _lightbox: {state: true},
+      _windows: {state: true},
     }
   }
 
@@ -117,6 +118,8 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
     this._limit = PAGE
     this._expanded = new Set()
     this._lightbox = null
+    this._windows = []
+    this._topZ = 0
     this._observer = null
     this._handleDbChanged = () => {
       if (this.active) {
@@ -403,7 +406,7 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
                 `}
           `
         : nothing}
-      ${this._renderLightbox()}
+      ${this._renderLightbox()} ${this._renderWindows()}
     `
   }
 
@@ -582,7 +585,7 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
             class="thumb"
             title="${fileName(media)}"
             @click="${() => {
-              this._lightbox = media
+              this._openMedia(media)
             }}"
           >
             <img
@@ -610,6 +613,15 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
         const text = note.text?.string ?? ''
         const long = text.length > 160 || text.split('\n').length > 3
         return html`<div class="note ${open ? 'open' : ''}">
+          <a
+            class="note-link"
+            href="#"
+            @click="${e => {
+              e.preventDefault()
+              fireEvent(this, 'nav', {path: `note/${note.gramps_id}`})
+            }}"
+            >${note.gramps_id}</a
+          >
           <div class="note-text">${text}</div>
           ${long
             ? html`<button
@@ -639,7 +651,7 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
           // Open in the app's own full view: in the iPhone home screen app a
           // new tab could not be closed again
           e.preventDefault()
-          this._lightbox = media
+          this._openMedia(media)
         }}"
       >
         <grampsjs-icon
@@ -724,6 +736,156 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
       ></video>`
     }
     return html`<img src="${fileUrl(media)}" alt="${fileName(media)}" />`
+  }
+
+  // On the desktop every medium opens in a window of its own that can be
+  // moved, resized and closed; on phones in the full view.
+  _openMedia(media) {
+    if (window.matchMedia('(max-width: 760px)').matches) {
+      this._lightbox = media
+      return
+    }
+    this._topZ += 1
+    const existing = this._windows.find(w => w.media.handle === media.handle)
+    if (existing) {
+      this._updateWindow(existing.id, {z: this._topZ})
+      return
+    }
+    const pdf = media.mime === 'application/pdf'
+    const w = Math.min(pdf ? 640 : 520, window.innerWidth - 40)
+    const h = Math.min(pdf ? 760 : 460, window.innerHeight - 100)
+    const offset = (this._windows.length % 8) * 32
+    this._windows = [
+      ...this._windows,
+      {
+        id: `${media.handle}-${Date.now()}`,
+        media,
+        x: Math.max(20, window.innerWidth - w - 40 - offset),
+        y: 90 + offset,
+        w,
+        h,
+        z: this._topZ,
+      },
+    ]
+  }
+
+  _updateWindow(id, changes) {
+    this._windows = this._windows.map(w =>
+      w.id === id ? {...w, ...changes} : w
+    )
+  }
+
+  _closeWindow(id) {
+    this._windows = this._windows.filter(w => w.id !== id)
+  }
+
+  // Moves (mode 'move') or resizes (mode 'size') a window with the pointer
+  _startWindowDrag(e, win, mode) {
+    if (e.button !== 0 || e.target.closest('button, a')) {
+      return
+    }
+    e.preventDefault()
+    this._topZ += 1
+    this._updateWindow(win.id, {z: this._topZ})
+    const handle = e.currentTarget
+    const start = {x: e.clientX, y: e.clientY, win: {...win}}
+    const top = 64
+    handle.setPointerCapture(e.pointerId)
+    this.classList.add('dragging')
+    const move = ev => {
+      const dx = ev.clientX - start.x
+      const dy = ev.clientY - start.y
+      if (mode === 'move') {
+        this._updateWindow(win.id, {
+          x: Math.min(
+            Math.max(start.win.x + dx, 40 - start.win.w),
+            window.innerWidth - 60
+          ),
+          y: Math.min(Math.max(start.win.y + dy, top), window.innerHeight - 40),
+        })
+      } else {
+        this._updateWindow(win.id, {
+          w: Math.max(
+            Math.min(start.win.w + dx, window.innerWidth - start.win.x - 8),
+            220
+          ),
+          h: Math.max(
+            Math.min(start.win.h + dy, window.innerHeight - start.win.y - 8),
+            160
+          ),
+        })
+      }
+    }
+    const up = () => {
+      handle.removeEventListener('pointermove', move)
+      handle.removeEventListener('pointerup', up)
+      handle.removeEventListener('pointercancel', up)
+      this.classList.remove('dragging')
+    }
+    handle.addEventListener('pointermove', move)
+    handle.addEventListener('pointerup', up)
+    handle.addEventListener('pointercancel', up)
+  }
+
+  _renderWindows() {
+    return this._windows.map(
+      win => html`<section
+        class="window"
+        aria-label="${fileName(win.media)}"
+        style="left: ${win.x}px; top: ${win.y}px; width: ${win.w}px; height: ${win.h}px; z-index: ${1000 +
+        win.z}"
+        @pointerdown="${() => {
+          if (win.z !== this._topZ) {
+            this._topZ += 1
+            this._updateWindow(win.id, {z: this._topZ})
+          }
+        }}"
+      >
+        <header @pointerdown="${e => this._startWindowDrag(e, win, 'move')}">
+          <a
+            href="#"
+            title="${fileName(win.media)}"
+            @click="${e => {
+              e.preventDefault()
+              fireEvent(this, 'nav', {path: `media/${win.media.gramps_id}`})
+            }}"
+            >${fileName(win.media)}</a
+          >
+          ${win.media.mime === 'application/pdf'
+            ? html`<a
+                class="icon"
+                href="${fileUrl(win.media, true)}"
+                download
+                title="${this._('Download')}"
+                ><grampsjs-icon
+                  path="${mdiDownload}"
+                  color="currentColor"
+                  height="20"
+                  width="20"
+                ></grampsjs-icon
+              ></a>`
+            : nothing}
+          <button
+            class="icon"
+            title="${this._('Close')}"
+            aria-label="${this._('Close')}"
+            @click="${() => this._closeWindow(win.id)}"
+          >
+            <grampsjs-icon
+              path="${mdiClose}"
+              color="currentColor"
+              height="20"
+              width="20"
+            ></grampsjs-icon>
+          </button>
+        </header>
+        <div class="window-body">${this._renderFullMedia(win.media)}</div>
+        <span
+          class="grip"
+          @pointerdown="${e => this._startWindowDrag(e, win, 'size')}"
+        ></span>
+      </section>`
+    )
   }
 
   _closeLightbox() {
@@ -1076,6 +1238,104 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
           font-size: 16px;
         }
 
+        .note-link:link,
+        .note-link:visited {
+          display: block;
+          font-size: 12px;
+          margin-bottom: 2px;
+          color: var(--accent);
+        }
+        .window {
+          position: fixed;
+          display: flex;
+          flex-direction: column;
+          background: var(--md-sys-color-surface-container-high, #ece6f0);
+          border: 1px solid var(--line);
+          border-radius: 10px;
+          box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+          overflow: hidden;
+        }
+        .window header {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+          padding: 4px 4px 4px 12px;
+          cursor: move;
+          user-select: none;
+          touch-action: none;
+          background: var(--md-sys-color-surface-container-highest, #e6e0e9);
+          border-bottom: 1px solid var(--line);
+        }
+        .window header > a:first-child {
+          flex: 0 1 auto;
+          margin-right: auto;
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          font-size: 14px;
+          cursor: pointer;
+        }
+        .window .icon {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          width: 32px;
+          height: 32px;
+          border: none;
+          border-radius: 16px;
+          background: none;
+          color: var(--md-sys-color-on-surface);
+          cursor: pointer;
+        }
+        .window .icon:hover {
+          background: rgba(0, 0, 0, 0.08);
+        }
+        .window-body {
+          flex: 1;
+          min-height: 0;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: #111;
+        }
+        .window-body img,
+        .window-body video {
+          max-width: 100%;
+          max-height: 100%;
+          object-fit: contain;
+        }
+        .window-body .pdf-frame {
+          width: 100%;
+          height: 100%;
+          border: none;
+          background: white;
+        }
+        :host(.dragging) iframe,
+        :host(.dragging) video {
+          pointer-events: none;
+        }
+        .grip {
+          position: absolute;
+          right: 0;
+          bottom: 0;
+          width: 18px;
+          height: 18px;
+          cursor: nwse-resize;
+          touch-action: none;
+          background: linear-gradient(
+            135deg,
+            transparent 50%,
+            var(--line) 50%,
+            var(--line) 60%,
+            transparent 60%,
+            transparent 70%,
+            var(--line) 70%,
+            var(--line) 80%,
+            transparent 80%
+          );
+        }
+
         /* Niedrige Bildschirme (z.B. Handy quer): Kopf scrollt mit */
         @media (max-height: 540px) {
           .sticky {
@@ -1116,7 +1376,9 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
           .row.head {
             display: none;
           }
-          .resizer {
+          .resizer,
+          .note-link,
+          .window {
             display: none;
           }
           .row {
