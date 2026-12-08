@@ -170,6 +170,50 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
       if (dialog && !dialog.open) {
         dialog.showModal()
       }
+      const pages = this.renderRoot.querySelector('.lightbox .pdf-pages')
+      if (pages) {
+        this._renderPdfPages(pages, fileUrl(this._lightbox))
+      }
+    }
+  }
+
+  // Phones show only the first page of an embedded PDF, so the full view
+  // draws every page itself with pdf.js, loaded only when needed.
+  async _renderPdfPages(container, url) {
+    const token = {}
+    this._pdfToken = token
+    try {
+      const pdfjs = await import('pdfjs-dist')
+      // Runs pdf.js in the page itself, without a separate worker file
+      await import('pdfjs-dist/build/pdf.worker.min.mjs')
+      const doc = await pdfjs.getDocument({url}).promise
+      container.replaceChildren()
+      const ratio = Math.min(window.devicePixelRatio || 1, 3)
+      for (let n = 1; n <= doc.numPages; n += 1) {
+        if (this._pdfToken !== token) {
+          return
+        }
+        // eslint-disable-next-line no-await-in-loop
+        const page = await doc.getPage(n)
+        const width = container.clientWidth || window.innerWidth
+        const scale = width / page.getViewport({scale: 1}).width
+        const viewport = page.getViewport({scale: scale * ratio})
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.floor(viewport.width)
+        canvas.height = Math.floor(viewport.height)
+        canvas.style.width = `${width}px`
+        container.append(canvas)
+        // eslint-disable-next-line no-await-in-loop
+        await page.render({canvas, viewport}).promise
+      }
+    } catch (e) {
+      if (this._pdfToken === token) {
+        container.replaceChildren(
+          Object.assign(document.createElement('p'), {
+            textContent: this._('Error loading data: %s', e.message ?? e),
+          })
+        )
+      }
     }
   }
 
@@ -688,7 +732,13 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
         this._lightbox = null
       }}"
     >
-      <div class="stage">${this._renderFullMedia(media)}</div>
+      <div class="stage">
+        ${pdf
+          ? html`<div class="pdf-pages">
+              <md-circular-progress indeterminate></md-circular-progress>
+            </div>`
+          : this._renderFullMedia(media)}
+      </div>
       <div class="bar">
         <a
           href="#"
@@ -893,6 +943,7 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
     if (dialog?.open) {
       dialog.close()
     }
+    this._pdfToken = null
     this._lightbox = null
   }
 
@@ -1204,6 +1255,22 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
+        }
+        .lightbox .pdf-pages {
+          width: 100%;
+          height: 100%;
+          overflow-y: auto;
+          -webkit-overflow-scrolling: touch;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 8px;
+          color: white;
+        }
+        .lightbox .pdf-pages canvas {
+          display: block;
+          background: white;
+          flex: none;
         }
         .lightbox .pdf-frame {
           width: 100%;
