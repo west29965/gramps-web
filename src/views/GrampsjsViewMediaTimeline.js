@@ -854,16 +854,26 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
           y: Math.min(Math.max(start.win.y + dy, top), window.innerHeight - 40),
         })
       } else {
-        this._updateWindow(win.id, {
-          w: Math.max(
-            Math.min(start.win.w + dx, window.innerWidth - start.win.x - 8),
-            220
-          ),
-          h: Math.max(
-            Math.min(start.win.h + dy, window.innerHeight - start.win.y - 8),
-            160
-          ),
-        })
+        // mode names the edges being dragged: n, s, e, w or a corner
+        const min = {w: 220, h: 160}
+        let {x, y, w, h} = start.win
+        if (mode.includes('e')) {
+          w = Math.min(Math.max(w + dx, min.w), window.innerWidth - x - 8)
+        }
+        if (mode.includes('s')) {
+          h = Math.min(Math.max(h + dy, min.h), window.innerHeight - y - 8)
+        }
+        if (mode.includes('w')) {
+          const right = x + w
+          x = Math.min(Math.max(x + dx, 8), right - min.w)
+          w = right - x
+        }
+        if (mode.includes('n')) {
+          const bottom = y + h
+          y = Math.min(Math.max(y + dy, top), bottom - min.h)
+          h = bottom - y
+        }
+        this._updateWindow(win.id, {x, y, w, h})
       }
     }
     const up = () => {
@@ -930,10 +940,13 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
           </button>
         </header>
         <div class="window-body">${this._renderFullMedia(win.media)}</div>
-        <span
-          class="grip"
-          @pointerdown="${e => this._startWindowDrag(e, win, 'size')}"
-        ></span>
+        ${['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].map(
+          edge => html`<span
+            class="edge edge-${edge}"
+            @pointerdown="${e => this._startWindowDrag(e, win, edge)}"
+          ></span>`
+        )}
+        <span class="grip"></span>
       </section>`
     )
   }
@@ -1088,8 +1101,14 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
         .row > div.date {
           padding-right: 12px;
         }
+        /* Date, event title and note link share one line height, so the
+           tops of their first lines are level */
         .event {
-          line-height: 1.4;
+          font-size: 14px;
+          line-height: 22px;
+        }
+        .date-line {
+          line-height: 22px;
         }
         .event a {
           font-size: 14px;
@@ -1142,6 +1161,7 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
         }
         .sub {
           font-size: 12.5px;
+          line-height: 1.4;
           opacity: 0.6;
           margin-top: 2px;
         }
@@ -1316,6 +1336,7 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
         .note-link:visited {
           display: block;
           font-size: 12px;
+          line-height: 22px;
           margin-bottom: 2px;
           color: var(--accent);
         }
@@ -1389,13 +1410,71 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
         :host(.dragging) video {
           pointer-events: none;
         }
+        .edge {
+          position: absolute;
+          z-index: 3;
+          touch-action: none;
+        }
+        .edge-n,
+        .edge-s {
+          left: 10px;
+          right: 10px;
+          height: 8px;
+          cursor: ns-resize;
+        }
+        .edge-n {
+          top: 0;
+        }
+        .edge-s {
+          bottom: 0;
+        }
+        .edge-e,
+        .edge-w {
+          top: 10px;
+          bottom: 10px;
+          width: 8px;
+          cursor: ew-resize;
+        }
+        .edge-e {
+          right: 0;
+        }
+        .edge-w {
+          left: 0;
+        }
+        .edge-ne,
+        .edge-nw,
+        .edge-se,
+        .edge-sw {
+          width: 16px;
+          height: 16px;
+        }
+        .edge-ne {
+          top: 0;
+          right: 0;
+          cursor: nesw-resize;
+        }
+        .edge-sw {
+          bottom: 0;
+          left: 0;
+          cursor: nesw-resize;
+        }
+        .edge-nw {
+          top: 0;
+          left: 0;
+          cursor: nwse-resize;
+        }
+        .edge-se {
+          bottom: 0;
+          right: 0;
+          cursor: nwse-resize;
+        }
         .grip {
           position: absolute;
           right: 0;
           bottom: 0;
           width: 18px;
           height: 18px;
-          cursor: nwse-resize;
+          pointer-events: none;
           touch-action: none;
           background: linear-gradient(
             135deg,
