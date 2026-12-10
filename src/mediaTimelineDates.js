@@ -169,7 +169,8 @@ export function formatDate(date, t = s => s) {
 
 /*
 Date for display as lines: a range or span gives two lines, everything else
-one. `t` translates "between %s", "and %s", "Span from %s", "Span to %s"
+one; a span ("von A bis B") is written short as "A – B" on one line.
+`t` translates "between %s", "and %s"
 and the words of formatDate.
 */
 export function formatDateLines(date, t = s => s) {
@@ -185,7 +186,7 @@ export function formatDateLines(date, t = s => s) {
       const second = formatPart(day2, month2, year2)
       return modifier === MOD_RANGE
         ? [t('between %s', first), t('and %s', second)]
-        : [t('Span from %s', first), t('Span to %s', second)]
+        : [`${first} – ${second}`]
     }
   }
   const text = formatDate(date, t)
