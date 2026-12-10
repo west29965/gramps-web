@@ -1058,7 +1058,7 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
         }
         .timeline {
           display: grid;
-          grid-template-columns: max-content 240px var(--media-columns);
+          grid-template-columns: max-content 200px var(--media-columns);
         }
         .row {
           display: contents;
@@ -1083,9 +1083,16 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
         .date {
           font-variant-numeric: tabular-nums;
           text-align: right;
+          font-size: 13px;
         }
         .row > div.date {
-          padding-right: 20px;
+          padding-right: 12px;
+        }
+        .event {
+          line-height: 1.4;
+        }
+        .event a {
+          font-size: 14px;
         }
         .head-cell {
           user-select: none;
@@ -1122,7 +1129,7 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
         }
         .row.head > div:first-child {
           text-align: right;
-          padding-right: 20px;
+          padding-right: 12px;
         }
         .event a,
         .caption a {
@@ -1134,8 +1141,8 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
           text-decoration: underline;
         }
         .sub {
-          font-size: 13px;
-          opacity: 0.7;
+          font-size: 12.5px;
+          opacity: 0.6;
           margin-top: 2px;
         }
         .thumbs {

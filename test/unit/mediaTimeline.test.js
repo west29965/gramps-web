@@ -188,7 +188,7 @@ describe('Media timeline date lines', () => {
   it('splits ranges and spans into two lines', () => {
     expect(
       formatDateLines(d(5, [12, 5, 1916, false, 0, 0, 1919, false]), t)
-    ).toEqual(['Span from 12.05.1916', 'Span to 1919'])
+    ).toEqual(['12.05.1916 – 1919'])
     expect(
       formatDateLines(d(4, [0, 0, 1950, false, 1, 5, 1955, false]), t)
     ).toEqual(['between 1950', 'and 01.05.1955'])
