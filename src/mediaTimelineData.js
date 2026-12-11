@@ -14,8 +14,16 @@ const KEYS = {
   families:
     'handle,gramps_id,father_handle,mother_handle,event_ref_list,media_list',
   media: 'handle,gramps_id,mime,desc,path,date,checksum',
-  notes: 'handle,gramps_id,text,type',
+  notes: 'handle,gramps_id,text,type,formatted',
   places: 'handle,gramps_id,name,title',
+}
+
+// Notes come also as HTML whose links point to /<object>/<Gramps ID>, as on
+// the note page of Gramps Web
+const EXTRA_PARAMS = {
+  notes: `&formats=html&format_options=${encodeURIComponent(
+    JSON.stringify({link_format: '/{obj_class}/{gramps_id}'})
+  )}`,
 }
 
 // Spalte eines Mediums nach Dateityp, oder null für andere Dateitypen
@@ -227,7 +235,9 @@ export function filterRows(rows, filters, onImages = new Map()) {
 export async function loadAll(apiGet) {
   const entries = await Promise.all(
     Object.entries(KEYS).map(async ([name, keys]) => {
-      const res = await apiGet(`/api/${name}/?keys=${keys}`)
+      const res = await apiGet(
+        `/api/${name}/?keys=${keys}${EXTRA_PARAMS[name] ?? ''}`
+      )
       if (res?.error) {
         throw new Error(res.error)
       }
