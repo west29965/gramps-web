@@ -20,7 +20,9 @@ import '../components/GrampsjsIcon.js'
 
 import {GrampsjsView} from './GrampsjsView.js'
 import {getMediaUrl, getThumbnailUrl} from '../api.js'
-import {fireEvent} from '../util.js'
+import {unsafeHTML} from 'lit/directives/unsafe-html.js'
+import {fireEvent, linkUrls} from '../util.js'
+import {_parseGrampsHref} from '../components/GrampsjsNoteContent.js'
 import {
   COLUMNS,
   buildRows,
@@ -327,6 +329,28 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
   _resetWidths() {
     this._widths = {...DEFAULT_WIDTHS}
     this._save()
+  }
+
+  // Links in a note to Gramps objects open the object in the app, like on the
+  // note page
+  _handleNoteLinkClick(e) {
+    const a = e.target.closest?.('a[href]')
+    if (
+      !a ||
+      e.button !== 0 ||
+      e.metaKey ||
+      e.ctrlKey ||
+      e.shiftKey ||
+      e.altKey
+    ) {
+      return
+    }
+    const parsed = _parseGrampsHref(a.getAttribute('href'))
+    if (!parsed) {
+      return
+    }
+    e.preventDefault()
+    fireEvent(this, 'nav', {path: `${parsed.objectType}/${parsed.grampsId}`})
   }
 
   _toggleColumn(column) {
@@ -666,7 +690,16 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
             }}"
             >${note.gramps_id}</a
           >
-          <div class="note-text">${text}</div>
+          ${note.formatted?.html
+            ? // Clicks come from the links inside, which take the keyboard
+              // eslint-disable-next-line lit-a11y/click-events-have-key-events
+              html`<div
+                class="note-text formatted"
+                @click="${this._handleNoteLinkClick}"
+              >
+                ${unsafeHTML(linkUrls(note.formatted.html))}
+              </div>`
+            : html`<div class="note-text">${text}</div>`}
           ${long
             ? html`<button
                 class="more"
@@ -1203,6 +1236,20 @@ export class GrampsjsViewMediaTimeline extends GrampsjsView {
           -webkit-line-clamp: 3;
           -webkit-box-orient: vertical;
           overflow: hidden;
+        }
+        .note-text.formatted {
+          white-space: normal;
+          /* Safari does not clamp lines inside paragraphs */
+          max-height: 3lh;
+        }
+        .note.open .note-text.formatted {
+          max-height: none;
+        }
+        .note-text.formatted p {
+          margin: 0;
+        }
+        .note-text.formatted p + p {
+          margin-top: 1lh;
         }
         .note.open .note-text {
           display: block;
